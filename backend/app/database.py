@@ -19,3 +19,11 @@ SessionLocal = sessionmaker(
 
 # Base class for database models
 Base = declarative_base()
+
+# Provide a database session for API requests
+def get_db():
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
