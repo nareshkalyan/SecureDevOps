@@ -12,7 +12,7 @@ router = APIRouter(
     prefix="/auth",
     tags=["Authentication"]
 )
-
+BEARER_SCHEME = "bearer"
 
 @router.post(
     "/register",
@@ -106,5 +106,5 @@ def login_user(
 
     return {
         "access_token": access_token,
-        "token_type": "bearer"
+        "token_type": BEARER_SCHEME 
     }
