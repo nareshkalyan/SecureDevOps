@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
+from sqlalchemy import or_
 
 from app.database import get_db
 from app.models.workspace import Workspace
@@ -54,29 +55,41 @@ def create_workspace(
     return new_workspace
 
 
-# Get all workspaces owned by the logged-in user
+# Get all workspaces owned by or shared with the logged-in user
 @router.get("/", response_model=list[WorkspaceResponse])
 def get_my_workspaces(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    workspaces = db.query(Workspace).filter(
-        Workspace.owner_id == current_user.id
-    ).all()
+    workspaces = db.query(Workspace).outerjoin(
+        WorkspaceMember,
+        Workspace.id == WorkspaceMember.workspace_id
+    ).filter(
+        or_(
+            Workspace.owner_id == current_user.id,
+            WorkspaceMember.user_id == current_user.id
+        )
+    ).distinct().all()
 
     return workspaces
 
 
-# Get a specific workspace
+# Get a specific workspace accessible to the logged-in user
 @router.get("/{workspace_id}", response_model=WorkspaceResponse)
 def get_workspace(
     workspace_id: int,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    workspace = db.query(Workspace).filter(
+    workspace = db.query(Workspace).outerjoin(
+        WorkspaceMember,
+        Workspace.id == WorkspaceMember.workspace_id
+    ).filter(
         Workspace.id == workspace_id,
-        Workspace.owner_id == current_user.id
+        or_(
+            Workspace.owner_id == current_user.id,
+            WorkspaceMember.user_id == current_user.id
+        )
     ).first()
 
     if workspace is None:

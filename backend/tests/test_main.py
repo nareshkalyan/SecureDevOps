@@ -1782,3 +1782,107 @@ def test_editor_cannot_remove_workspace_member(client, db_session):
     ).first()
 
     assert member is not None
+
+def test_workspace_role_endpoint_returns_correct_role(client, db_session):
+    from app.models.user import User
+    from app.models.workspace import Workspace
+    from app.models.workspace_member import WorkspaceMember
+    from app.security.password import hash_password
+    owner = User(
+        username="endpoint_owner",
+        email="endpoint_owner@example.com",
+        hashed_password=hash_password("OwnerPass123")
+    )
+
+    editor = User(
+        username="endpoint_editor",
+        email="endpoint_editor@example.com",
+        hashed_password=hash_password("EditorPass123")
+    )
+
+    viewer = User(
+        username="endpoint_viewer",
+        email="endpoint_viewer@example.com",
+        hashed_password=hash_password("ViewerPass123")
+    )
+
+    outsider = User(
+        username="endpoint_outsider",
+        email="endpoint_outsider@example.com",
+        hashed_password=hash_password("OutsiderPass123")
+    )
+
+    db_session.add_all([owner, editor, viewer, outsider])
+    db_session.commit()
+
+    db_session.refresh(owner)
+    db_session.refresh(editor)
+    db_session.refresh(viewer)
+    db_session.refresh(outsider)
+
+    workspace = Workspace(
+        name="Role Endpoint Test",
+        description="Testing workspace role endpoint",
+        owner_id=owner.id
+    )
+
+    db_session.add(workspace)
+    db_session.commit()
+    db_session.refresh(workspace)
+
+    db_session.add_all([
+        WorkspaceMember(
+            workspace_id=workspace.id,
+            user_id=editor.id,
+            role="editor"
+        ),
+        WorkspaceMember(
+            workspace_id=workspace.id,
+            user_id=viewer.id,
+            role="viewer"
+        )
+    ])
+
+    db_session.commit()
+
+    test_accounts = [
+        ("endpoint_owner", "OwnerPass123", "owner"),
+        ("endpoint_editor", "EditorPass123", "editor"),
+        ("endpoint_viewer", "ViewerPass123", "viewer")
+    ]
+
+    for username, password, expected_role in test_accounts:
+        login_response = client.post(
+            "/auth/login",
+            json={
+                "username_or_email": username,
+                "password": password
+            }
+        )
+
+        token = login_response.json()["access_token"]
+
+        response = client.get(
+            f"/workspaces/{workspace.id}/my-role",
+            headers={"Authorization": f"Bearer {token}"}
+        )
+
+        assert response.status_code == 200
+        assert response.json()["role"] == expected_role
+
+    outsider_login = client.post(
+        "/auth/login",
+        json={
+            "username_or_email": "endpoint_outsider",
+            "password": "OutsiderPass123"
+        }
+    )
+
+    outsider_token = outsider_login.json()["access_token"]
+
+    outsider_response = client.get(
+        f"/workspaces/{workspace.id}/my-role",
+        headers={"Authorization": f"Bearer {outsider_token}"}
+    )
+
+    assert outsider_response.status_code == 403

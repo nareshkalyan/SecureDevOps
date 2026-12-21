@@ -88,6 +88,40 @@ def add_workspace_member(
 
 
 # List all members of a workspace
+# Get the current user's role in a workspace
+@router.get("/{workspace_id}/my-role")
+def get_my_workspace_role(
+    workspace_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    workspace = db.query(Workspace).filter(
+        Workspace.id == workspace_id
+    ).first()
+
+    if workspace is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Workspace not found"
+        )
+
+    # Workspace owner has full access
+    if workspace.owner_id == current_user.id:
+        return {"role": "owner"}
+
+    membership = db.query(WorkspaceMember).filter(
+        WorkspaceMember.workspace_id == workspace_id,
+        WorkspaceMember.user_id == current_user.id
+    ).first()
+
+    if membership is None:
+        raise HTTPException(
+            status_code=403,
+            detail="You do not have access to this workspace"
+        )
+
+    return {"role": membership.role}
+
 @router.get(
     "/{workspace_id}/members",
     response_model=list[WorkspaceMemberResponse]
