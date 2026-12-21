@@ -4,6 +4,7 @@ from app.api.workspaces import router as workspaces_router
 from app.api.documents import router as documents_router
 from app.api.workspace_members import router as workspace_members_router
 from fastapi.middleware.cors import CORSMiddleware
+from app.middleware.security_headers import SecurityHeadersMiddleware
 
 from fastapi import FastAPI
 
@@ -12,7 +13,7 @@ app = FastAPI(
     description="Secure Team Workspace and Document Management Portal",
     version="1.0.0"
 )
-
+app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
