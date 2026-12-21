@@ -1,19 +1,26 @@
+
 from fastapi import APIRouter, Depends, HTTPException, status, Request
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
-from app.security.rate_limiter import limiter
+from sqlalchemy.exc import IntegrityError
 
+from app.security.rate_limiter import limiter
 from app.database import get_db
 from app.models.user import User
 from app.schemas.auth import UserRegister, UserResponse, UserLogin
-from app.security.password import hash_password, verify_password
+from app.security.password import (
+    hash_password,
+    verify_and_update_password
+)
 from app.security.token import create_access_token
 
 router = APIRouter(
     prefix="/auth",
     tags=["Authentication"]
 )
+
 BEARER_SCHEME = "bearer"
+
 
 @router.post(
     "/register",
@@ -59,11 +66,22 @@ def register_user(
     )
 
     # Save the user in PostgreSQL
-    db.add(new_user)
-    db.commit()
-    db.refresh(new_user)
+    try:
+        db.add(new_user)
+        db.commit()
+        db.refresh(new_user)
+
+    except IntegrityError:
+        db.rollback()
+
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Username or email already exists"
+        )
 
     return new_user
+
+
 
 @router.post("/login")
 @limiter.limit("5/minute")
@@ -87,15 +105,23 @@ def login_user(
             detail="Invalid username/email or password"
         )
 
-    # Verify the password
-    if not verify_password(
+    # Verify password and check whether the hash needs updating
+    is_valid, updated_hash = verify_and_update_password(
         user_data.password,
         user.hashed_password
-    ):
+    )
+
+    # Reject invalid passwords
+    if not is_valid:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid username/email or password"
         )
+
+    # Update the password hash if necessary
+    if updated_hash:
+        user.hashed_password = updated_hash
+        db.commit()
 
     # Check whether the account is active
     if not user.is_active:
@@ -111,5 +137,5 @@ def login_user(
 
     return {
         "access_token": access_token,
-        "token_type": BEARER_SCHEME 
+        "token_type": BEARER_SCHEME
     }
