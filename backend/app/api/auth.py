@@ -2,7 +2,7 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Request
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.security.rate_limiter import limiter
 from app.database import get_db
@@ -81,8 +81,6 @@ def register_user(
 
     return new_user
 
-
-
 @router.post("/login")
 @limiter.limit("5/minute")
 def login_user(
@@ -120,8 +118,17 @@ def login_user(
 
     # Update the password hash if necessary
     if updated_hash:
-        user.hashed_password = updated_hash
-        db.commit()
+        try:
+            user.hashed_password = updated_hash
+            db.commit()
+
+        except SQLAlchemyError:
+            db.rollback()
+
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Unable to complete login. Please try again."
+            )
 
     # Check whether the account is active
     if not user.is_active:

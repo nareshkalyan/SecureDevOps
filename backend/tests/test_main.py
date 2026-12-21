@@ -1,9 +1,12 @@
 
 from fastapi.testclient import TestClient
+from fastapi.testclient import TestClient
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
+
 from main import app
 
 client = TestClient(app)
-
 
 def test_home_endpoint():
     response = client.get("/")
@@ -87,6 +90,63 @@ def test_login_with_wrong_password(client):
     assert response.status_code == 401
     assert "access_token" not in response.json()
 
+    # Attempt login with an incorrect password
+    response = client.post(
+        "/auth/login",
+        json={
+            "username_or_email": "wrongpass_test",
+            "password": "WrongPass@123"
+        }
+    )
+
+    assert response.status_code == 401
+    assert "access_token" not in response.json()
+
+def test_login_rolls_back_when_hash_update_fails(client, monkeypatch):
+    client.post(
+        "/auth/register",
+        json={
+            "username": "rollback_test",
+            "email": "rollback@example.com",
+            "password": "CorrectPass@123"
+        }
+    )
+
+    rollback_called = False
+
+    def mock_verify_and_update(password, hashed_password):
+        return True, "updated_test_hash"
+
+    def mock_commit(self):
+        raise SQLAlchemyError("Simulated database failure")
+
+    original_rollback = Session.rollback
+
+    def mock_rollback(self):
+        nonlocal rollback_called
+        rollback_called = True
+        original_rollback(self)
+
+    monkeypatch.setattr(
+        "app.api.auth.verify_and_update_password",
+        mock_verify_and_update
+    )
+    monkeypatch.setattr(Session, "commit", mock_commit)
+    monkeypatch.setattr(Session, "rollback", mock_rollback)
+
+    response = client.post(
+        "/auth/login",
+        json={
+            "username_or_email": "rollback_test",
+            "password": "CorrectPass@123"
+        }
+    )
+
+    assert response.status_code == 500
+    assert rollback_called is True
+    assert response.json()["detail"] == (
+        "Unable to complete login. Please try again."
+    )
 
 def test_duplicate_user_registration(client):
     user_data = {
@@ -1887,7 +1947,6 @@ def test_workspace_role_endpoint_returns_correct_role(client, db_session):
 
     assert outsider_response.status_code == 403
 
-
 def test_login_rate_limit(client):
     responses = []
 
@@ -1902,6 +1961,7 @@ def test_login_rate_limit(client):
         responses.append(response.status_code)
 
     assert responses == [401, 401, 401, 401, 401, 429]
+
 
 def test_registration_rate_limit(client):
     responses = []
