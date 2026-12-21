@@ -1902,3 +1902,19 @@ def test_login_rate_limit(client):
         responses.append(response.status_code)
 
     assert responses == [401, 401, 401, 401, 401, 429]
+
+def test_registration_rate_limit(client):
+    responses = []
+
+    for i in range(6):
+        response = client.post(
+            "/auth/register",
+            json={
+                "username": f"rate_limit_user_{i}",
+                "email": f"rate_limit_{i}@example.com",
+                "password": "SecureTest@123"
+            }
+        )
+        responses.append(response.status_code)
+
+    assert responses == [201, 201, 201, 201, 201, 429]
