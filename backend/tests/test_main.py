@@ -1,14 +1,8 @@
 
-from fastapi.testclient import TestClient
-from fastapi.testclient import TestClient
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from main import app
-
-client = TestClient(app)
-
-def test_home_endpoint():
+def test_home_endpoint(client):
     response = client.get("/")
 
     assert response.status_code == 200
@@ -16,7 +10,6 @@ def test_home_endpoint():
         "message": "Welcome to SecureDevOps API",
         "status": "running"
     }
-
 
 def test_database_connection(client, db_session):
     from sqlalchemy import text
@@ -77,18 +70,6 @@ def test_login_with_wrong_password(client):
             "password": "CorrectPass@123"
         }
     )
-
-    # Attempt login with an incorrect password
-    response = client.post(
-        "/auth/login",
-        json={
-            "username_or_email": "wrongpass_test",
-            "password": "WrongPass@123"
-        }
-    )
-
-    assert response.status_code == 401
-    assert "access_token" not in response.json()
 
     # Attempt login with an incorrect password
     response = client.post(
@@ -557,7 +538,7 @@ def test_non_member_cannot_view_workspace_members(client):
 
 def test_non_owner_cannot_add_workspace_member(client):
     # Register workspace owner
-    client.post(
+    owner_register = client.post(
         "/auth/register",
         json={
             "username": "add_owner",
@@ -565,6 +546,8 @@ def test_non_owner_cannot_add_workspace_member(client):
             "password": "SecureOwner@123"
         }
     )
+
+    assert owner_register.status_code == 201
 
     owner_login = client.post(
         "/auth/login",
@@ -574,6 +557,7 @@ def test_non_owner_cannot_add_workspace_member(client):
         }
     )
 
+    assert owner_login.status_code == 200
     owner_token = owner_login.json()["access_token"]
 
     # Create workspace
@@ -586,10 +570,11 @@ def test_non_owner_cannot_add_workspace_member(client):
         headers={"Authorization": f"Bearer {owner_token}"}
     )
 
+    assert workspace_response.status_code == 201
     workspace_id = workspace_response.json()["id"]
 
     # Register another user
-    client.post(
+    outsider_register = client.post(
         "/auth/register",
         json={
             "username": "add_outsider",
@@ -597,6 +582,9 @@ def test_non_owner_cannot_add_workspace_member(client):
             "password": "SecureUser@123"
         }
     )
+
+    assert outsider_register.status_code == 201
+    outsider_id = outsider_register.json()["id"]
 
     outsider_login = client.post(
         "/auth/login",
@@ -606,13 +594,14 @@ def test_non_owner_cannot_add_workspace_member(client):
         }
     )
 
+    assert outsider_login.status_code == 200
     outsider_token = outsider_login.json()["access_token"]
 
     # Attempt to add another user as a workspace member
     response = client.post(
         f"/workspaces/{workspace_id}/members",
         json={
-            "user_id": 1,
+            "user_id": outsider_id,
             "role": "viewer"
         },
         headers={"Authorization": f"Bearer {outsider_token}"}
@@ -623,7 +612,7 @@ def test_non_owner_cannot_add_workspace_member(client):
 
 def test_non_owner_cannot_remove_workspace_member(client):
     # Register workspace owner
-    client.post(
+    owner_register = client.post(
         "/auth/register",
         json={
             "username": "remove_owner",
@@ -631,6 +620,8 @@ def test_non_owner_cannot_remove_workspace_member(client):
             "password": "SecureOwner@123"
         }
     )
+
+    assert owner_register.status_code == 201
 
     owner_login = client.post(
         "/auth/login",
@@ -640,6 +631,7 @@ def test_non_owner_cannot_remove_workspace_member(client):
         }
     )
 
+    assert owner_login.status_code == 200
     owner_token = owner_login.json()["access_token"]
 
     # Create workspace
@@ -652,10 +644,11 @@ def test_non_owner_cannot_remove_workspace_member(client):
         headers={"Authorization": f"Bearer {owner_token}"}
     )
 
+    assert workspace_response.status_code == 201
     workspace_id = workspace_response.json()["id"]
 
     # Register another user
-    client.post(
+    member_register = client.post(
         "/auth/register",
         json={
             "username": "remove_member",
@@ -664,18 +657,11 @@ def test_non_owner_cannot_remove_workspace_member(client):
         }
     )
 
-    member_login = client.post(
-        "/auth/login",
-        json={
-            "username_or_email": "remove_member",
-            "password": "SecureUser@123"
-        }
-    )
-
-    member_token = member_login.json()["access_token"]
+    assert member_register.status_code == 201
+    member_id = member_register.json()["id"]
 
     # Register an outsider
-    client.post(
+    outsider_register = client.post(
         "/auth/register",
         json={
             "username": "remove_outsider",
@@ -683,6 +669,8 @@ def test_non_owner_cannot_remove_workspace_member(client):
             "password": "SecureUser@123"
         }
     )
+
+    assert outsider_register.status_code == 201
 
     outsider_login = client.post(
         "/auth/login",
@@ -692,21 +680,20 @@ def test_non_owner_cannot_remove_workspace_member(client):
         }
     )
 
+    assert outsider_login.status_code == 200
     outsider_token = outsider_login.json()["access_token"]
 
     # Owner adds a viewer
     add_response = client.post(
         f"/workspaces/{workspace_id}/members",
         json={
-            "user_id": member_login.status_code and 2,
+            "user_id": member_id,
             "role": "viewer"
         },
         headers={"Authorization": f"Bearer {owner_token}"}
     )
 
     assert add_response.status_code == 201
-
-    member_id = add_response.json()["user_id"]
 
     # Outsider attempts to remove the member
     response = client.delete(
@@ -719,7 +706,7 @@ def test_non_owner_cannot_remove_workspace_member(client):
 
 def test_non_owner_cannot_update_workspace_member_role(client):
     # Register workspace owner
-    client.post(
+    owner_register = client.post(
         "/auth/register",
         json={
             "username": "role_owner",
@@ -727,6 +714,8 @@ def test_non_owner_cannot_update_workspace_member_role(client):
             "password": "SecureOwner@123"
         }
     )
+
+    assert owner_register.status_code == 201
 
     owner_login = client.post(
         "/auth/login",
@@ -736,6 +725,7 @@ def test_non_owner_cannot_update_workspace_member_role(client):
         }
     )
 
+    assert owner_login.status_code == 200
     owner_token = owner_login.json()["access_token"]
 
     # Create workspace
@@ -748,10 +738,11 @@ def test_non_owner_cannot_update_workspace_member_role(client):
         headers={"Authorization": f"Bearer {owner_token}"}
     )
 
+    assert workspace_response.status_code == 201
     workspace_id = workspace_response.json()["id"]
 
     # Register a workspace member
-    client.post(
+    member_register = client.post(
         "/auth/register",
         json={
             "username": "role_member",
@@ -760,15 +751,8 @@ def test_non_owner_cannot_update_workspace_member_role(client):
         }
     )
 
-    member_login = client.post(
-        "/auth/login",
-        json={
-            "username_or_email": "role_member",
-            "password": "SecureUser@123"
-        }
-    )
-
-    member_user_id = member_login.json()["user"]["id"] if "user" in member_login.json() else 2
+    assert member_register.status_code == 201
+    member_user_id = member_register.json()["id"]
 
     # Owner adds the member as a viewer
     add_response = client.post(
@@ -783,7 +767,7 @@ def test_non_owner_cannot_update_workspace_member_role(client):
     assert add_response.status_code == 201
 
     # Register an outsider
-    client.post(
+    outsider_register = client.post(
         "/auth/register",
         json={
             "username": "role_outsider",
@@ -791,6 +775,8 @@ def test_non_owner_cannot_update_workspace_member_role(client):
             "password": "SecureUser@123"
         }
     )
+
+    assert outsider_register.status_code == 201
 
     outsider_login = client.post(
         "/auth/login",
@@ -800,6 +786,7 @@ def test_non_owner_cannot_update_workspace_member_role(client):
         }
     )
 
+    assert outsider_login.status_code == 200
     outsider_token = outsider_login.json()["access_token"]
 
     # Outsider attempts to promote the viewer to editor
@@ -810,8 +797,6 @@ def test_non_owner_cannot_update_workspace_member_role(client):
     )
 
     assert response.status_code == 404
-
-
 
 def test_document_list_without_token(client):
     response = client.get("/documents/workspace/1")
@@ -1056,14 +1041,18 @@ def test_viewer_cannot_delete_document(client, db_session):
     assert response.status_code == 403
     assert response.json()["detail"] == "You do not have permission to delete documents"
 
-def test_viewer_can_download_document(client, db_session, tmp_path):
+def test_viewer_can_download_document(client, db_session, tmp_path, monkeypatch):
     from app.models.user import User
     from app.models.workspace import Workspace
     from app.models.workspace_member import WorkspaceMember
     from app.models.document import Document
     from app.security.password import hash_password
-    from app.api.documents import UPLOAD_DIR
-    import os
+
+    # Use a temporary upload directory for this test
+    monkeypatch.setattr(
+        "app.api.documents.UPLOAD_DIR",
+        str(tmp_path)
+    )
 
     owner = User(
         username="download_owner",
@@ -1101,9 +1090,6 @@ def test_viewer_can_download_document(client, db_session, tmp_path):
     db_session.add(membership)
     db_session.commit()
 
-    # Create a real temporary file in the upload directory
-    os.makedirs(UPLOAD_DIR, exist_ok=True)
-
     document = Document(
         original_filename="viewer_download.txt",
         stored_filename="viewer_download_test_file",
@@ -1117,13 +1103,8 @@ def test_viewer_can_download_document(client, db_session, tmp_path):
     db_session.commit()
     db_session.refresh(document)
 
-    file_path = os.path.join(
-        UPLOAD_DIR,
-        document.stored_filename
-    )
-
-    with open(file_path, "wb") as file:
-        file.write(b"Viewer download test!")
+    file_path = tmp_path / document.stored_filename
+    file_path.write_bytes(b"Viewer download test!")
 
     try:
         login_response = client.post(
@@ -1134,6 +1115,7 @@ def test_viewer_can_download_document(client, db_session, tmp_path):
             }
         )
 
+        assert login_response.status_code == 200
         token = login_response.json()["access_token"]
 
         response = client.get(
@@ -1145,8 +1127,8 @@ def test_viewer_can_download_document(client, db_session, tmp_path):
         assert response.content == b"Viewer download test!"
 
     finally:
-        if os.path.isfile(file_path):
-            os.remove(file_path)
+        if file_path.is_file():
+            file_path.unlink()
 
 def test_upload_rejects_unsupported_file_type(client, db_session):
     from app.models.user import User
@@ -1343,7 +1325,7 @@ def test_upload_rejects_oversized_file(client, db_session):
 
     assert response.status_code == 413
 
-def test_upload_valid_text_file(client, db_session):
+def test_upload_valid_text_file(client, db_session, tmp_path):
     from app.models.user import User
     from app.models.workspace import Workspace
     from app.security.password import hash_password
@@ -1376,9 +1358,10 @@ def test_upload_valid_text_file(client, db_session):
 
     token = login_response.json()["access_token"]
 
-    file_path = (
-        r"C:\Users\Naresh Kalyan\OneDrive\Desktop\test_document.txt"
-    )
+    file_content = b"SecureDevOps valid test document"
+
+    file_path = tmp_path / "test_document.txt"
+    file_path.write_bytes(file_content)
 
     with open(file_path, "rb") as test_file:
         response = client.post(
@@ -1396,7 +1379,7 @@ def test_upload_valid_text_file(client, db_session):
     assert response.status_code == 201
     assert response.json()["original_filename"] == "test_document.txt"
     assert response.json()["content_type"] == "text/plain"
-    assert response.json()["file_size"] == 145
+    assert response.json()["file_size"] == len(file_content)
 
 def test_login_rejects_sql_injection_payload(client):
     response = client.post(
@@ -1412,7 +1395,7 @@ def test_login_rejects_sql_injection_payload(client):
         "Invalid username/email or password"
     )
 
-def test_registration_rejects_sql_injection_payload(client):
+def test_registration_treats_sql_injection_payload_as_plain_text(client):
     response = client.post(
         "/auth/register",
         json={
@@ -1423,7 +1406,6 @@ def test_registration_rejects_sql_injection_payload(client):
     )
 
     assert response.status_code == 201
-
     assert response.json()["username"] == "' OR '1'='1"
 
 def test_workspace_endpoint_rejects_sql_injection(client, db_session):
