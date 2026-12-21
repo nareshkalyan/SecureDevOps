@@ -5,6 +5,9 @@ from app.api.documents import router as documents_router
 from app.api.workspace_members import router as workspace_members_router
 from fastapi.middleware.cors import CORSMiddleware
 from app.middleware.security_headers import SecurityHeadersMiddleware
+from slowapi import _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
+from app.security.rate_limiter import limiter
 
 from fastapi import FastAPI
 
@@ -12,6 +15,11 @@ app = FastAPI(
     title="SecureDevOps API",
     description="Secure Team Workspace and Document Management Portal",
     version="1.0.0"
+)
+app.state.limiter = limiter
+app.add_exception_handler(
+    RateLimitExceeded,
+    _rate_limit_exceeded_handler
 )
 app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(

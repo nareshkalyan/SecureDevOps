@@ -1886,3 +1886,19 @@ def test_workspace_role_endpoint_returns_correct_role(client, db_session):
     )
 
     assert outsider_response.status_code == 403
+
+
+def test_login_rate_limit(client):
+    responses = []
+
+    for _ in range(6):
+        response = client.post(
+            "/auth/login",
+            json={
+                "username_or_email": "rate_limit_test_user",
+                "password": "InvalidTestPassword123"
+            }
+        )
+        responses.append(response.status_code)
+
+    assert responses == [401, 401, 401, 401, 401, 429]

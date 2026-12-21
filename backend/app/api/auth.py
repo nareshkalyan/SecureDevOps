@@ -1,6 +1,7 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, Request
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
+from app.security.rate_limiter import limiter
 
 from app.database import get_db
 from app.models.user import User
@@ -19,7 +20,9 @@ BEARER_SCHEME = "bearer"
     response_model=UserResponse,
     status_code=status.HTTP_201_CREATED
 )
+@limiter.limit("5/hour")
 def register_user(
+    request: Request,
     user_data: UserRegister,
     db: Session = Depends(get_db)
 ):
@@ -63,7 +66,9 @@ def register_user(
     return new_user
 
 @router.post("/login")
+@limiter.limit("5/minute")
 def login_user(
+    request: Request,
     user_data: UserLogin,
     db: Session = Depends(get_db)
 ):

@@ -8,6 +8,7 @@ from sqlalchemy.pool import StaticPool
 from fastapi.testclient import TestClient
 
 from main import app
+from app.security.rate_limiter import limiter
 from app.database import Base, get_db
 
 # Import all models so SQLAlchemy registers their tables
@@ -47,6 +48,8 @@ def db_session():
 # Override the application's database dependency
 @pytest.fixture
 def client(db_session):
+    limiter.reset()
+
     def override_get_db():
         yield db_session
 
