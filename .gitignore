@@ -25,3 +25,9 @@ htmlcov/
 # Operating system files
 .DS_Store
 Thumbs.db
+
+# Node.js dependencies
+node_modules/
+
+# Uploaded application files
+backend/uploads/
