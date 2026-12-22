@@ -18,6 +18,9 @@ jobs:
   backend-tests:
     name: Backend Tests
     runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: "sqlite:///./ci_test.db"
+      SECRET_KEY: "github-actions-test-secret-key-at-least-32-characters-long"
 
     steps:
       - name: Checkout repository
